@@ -155,7 +155,8 @@ function onState(s) {
   if (old && old.turnNo === s.turnNo) {
     const n = s.note;
     const mine = n && (s.settings.mode !== 'duel' || s.drawers[n.target].team === byId(s.you.id).team);
-    if (mine && !(old.note && old.note.no === n.no)) flash(n.verdict);
+    // Wer malt, hat selbst getippt und soll das Blatt sofort wieder frei haben.
+    if (mine && !s.you.drawer && !(old.note && old.note.no === n.no)) flash(n.verdict);
     else if (s.phase === 'reveal' && old.phase !== 'reveal' && s.result.reason === 'right') flash('right');
   }
   // Kann der Fernseher nicht vorlesen, übernimmt das Handy der Person, die dran ist.

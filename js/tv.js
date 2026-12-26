@@ -130,7 +130,7 @@ function onState(s) {
   render();
 }
 
-// Urteil groß anzeigen: im Duell auf dem Blatt des Teams, sonst über den ganzen Bildschirm
+// Urteil groß anzeigen. Nur „Richtig“ füllt den Bildschirm; sonst bleibt das Bild frei zum Weiterüberlegen.
 function stamp(verdict, target, name) {
   stamps[target] = { verdict, name, until: Date.now() + TIMES.verdict };
 }
@@ -234,12 +234,12 @@ function game() {
   if (boardsTurn !== key) {
     boardsTurn = key;
     boards = s.drawers.map(() => new Board());
-    parts = { title: h('h1'), sub: h('p'), clock: h('div.clock'), bar: h('i'), side: h('div.side'), caps: s.drawers.map(() => h('div.cap')), over: s.drawers.map(() => h('div.over')) };
+    parts = { title: h('h1'), sub: h('p'), clock: h('div.clock'), bar: h('i'), side: h('div'), stamp: h('div.stamp'), caps: s.drawers.map(() => h('div.cap')), over: s.drawers.map(() => h('div.over')) };
     parts.papers = boards.map((b, i) => h('div.paper', null, b.el, parts.over[i], parts.caps[i]));
     show(app, h('div.game', { class: 'game n' + n },
       h('div.head', null, h('div.say', null, parts.title, parts.sub), parts.clock),
       h('div.bar', null, parts.bar),
-      h('div.main', null, parts.papers, n === 1 && parts.side)));
+      h('div.main', null, parts.papers, n === 1 && h('div.side', null, parts.side, parts.stamp))));
     fitBoards();
   }
   const [title, sub] = headline();
@@ -280,8 +280,8 @@ function end() {
 }
 
 // Ziffern bekommen eine viel größere Schrift als Wörter.
-function setText(el, text, cls) {
-  el.className = el.className.split(' ')[0] + (/^\d$/.test(text) ? ' digit' : text && !cls ? ' msg' : '') + (cls ? ' ' + cls : '');
+function setText(el, text) {
+  el.className = el.className.split(' ')[0] + (/^\d$/.test(text) ? ' digit' : text ? ' msg' : '');
   if (el.textContent !== text) el.textContent = text;
 }
 
@@ -299,11 +299,16 @@ function tick() {
       beeped[a.no] = text;
       if (text === 'Zeit um!') sound.timeup(); else sound.beep(Number(text));
     }
-    const full = st && (n === 1 || st.verdict === 'right');
-    if (st && full) big = st;
-    setText(parts.over[i], n > 1 && st && !full ? VERDICTS[st.verdict] : n > 1 ? text : '', n > 1 && st && !full ? st.verdict : '');
+    if (st && st.verdict === 'right') big = st;
+    const miss = st && !big ? st.verdict : '';
+    ['wrong', 'close'].forEach((x) => parts.papers[i].classList.toggle(x, x === miss));
+    setText(parts.over[i], n > 1 ? text : '');
+    if (n === 1) {
+      parts.stamp.className = 'stamp ' + miss;
+      parts.stamp.textContent = miss ? VERDICTS[miss] : '';
+    }
     const side = parts.side.querySelector('.count');
-    if (n === 1 && side) setText(side, text || playerById(s.buzz.id).name, '');
+    if (n === 1 && side) setText(side, text || playerById(s.buzz.id).name);
   });
   const v = document.getElementById('verdict');
   v.className = big ? 'on ' + big.verdict : '';
