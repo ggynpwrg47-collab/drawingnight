@@ -1,0 +1,51 @@
+# Drawing Night 🎨
+
+Montagsmaler für den Fernseher: **Gemalt wird auf dem Handy, geraten wird am TV.**
+Läuft wie Quiznight komplett im Browser, ohne eigenen Server und ohne App-Installation.
+
+## Spielen
+
+1. Auf dem **Fernseher** (Smart-TV-Browser, Fire TV oder Laptop per HDMI) `…/drawingnight/tv.html` öffnen.
+2. Mit den **Handys** den QR-Code scannen oder `…/play.html` öffnen und den Raum-Code eingeben.
+3. Wer zuerst beitritt, ist die **Spielleitung**: Modus, Malzeit und Rundenzahl wählen, starten.
+
+Alle Geräte am besten im selben WLAN. Der TV-Tab muss offen bleiben, denn dort läuft das Spiel.
+
+## Ablauf einer Runde
+
+1. Wer malt, sucht sich am Handy eines von drei Wörtern aus (1, 2 oder 3 Punkte).
+2. Die Zeichnung erscheint live auf dem Fernseher.
+3. Wer es weiß, **buzzert**. Malen und Uhr stoppen, der TV zeigt groß, wer dran ist. Die Antwort wird **laut gesagt**.
+4. Gewertet wird per Tipp:
+   - **Richtig:** Punkte, das Wort erscheint auf dem TV.
+   - **Fast! Weiter:** nah dran, es geht ohne Strafe weiter.
+   - **Falsch:** es geht weiter, Person oder Team ist 8 Sekunden gesperrt.
+
+## Modi
+
+| Modus | Wer malt | Wer rät | Wer wertet | Punkte |
+|---|---|---|---|---|
+| Alle gegen alle (ab 2) | eine Person | alle anderen | wer malt | Wortpunkte für beide |
+| Teams (ab 4) | eine Person, Teams abwechselnd | alle Teams | wer malt | Wortpunkte, +1 fürs eigene Team |
+| Duell (ab 4) | je Team eine Person gleichzeitig | jedes Team sein eigenes Bild | wer im anderen Team malt | Wortpunkte fürs schnellste Team |
+
+Es gibt 2 bis 4 Teams, selbst gewählt oder ausgelost. Im Duell bekommt jedes Team ein anderes Wort derselben
+Schwierigkeit. Der Fernseher merkt sich benutzte Wörter auch über den Abend hinaus; sie kommen erst wieder,
+wenn eine Stufe aufgebraucht ist.
+
+## Eigene Wörter
+
+Alle Wörter stehen in [`js/words.js`](js/words.js), sortiert nach Schwierigkeit. Einfach mit Komma ergänzen.
+
+## Technik
+
+- Reines HTML/CSS/JavaScript ohne Build-Schritt, gedacht für GitHub Pages
+- `js/game.js` Spielregeln (laufen im TV-Browser) · `js/tv.js` Fernseher · `js/play.js` Handy · `js/net.js` Verbindung
+- Verbindung aus Quiznight übernommen: direkt per WebRTC ([PeerJS](https://peerjs.com)), sonst automatisch über
+  öffentliche MQTT-Relays (HiveMQ, EMQX). Über das Relay laufen Namen, Wörter und Striche unverschlüsselt.
+- Bibliotheken in `vendor/`, Schrift Grandstander (OFL) in `fonts/`
+
+```bash
+npm start   # http://localhost:8000/tv.html?local, Handys als weitere Tabs desselben Browsers
+npm test    # Spielregeln prüfen
+```

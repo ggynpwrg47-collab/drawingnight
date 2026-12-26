@@ -1,0 +1,271 @@
+// Fernseher: führt das Spiel (Room) und zeigt es an. Kein ?. oder ??, siehe game.js.
+import { Room } from './game.js';
+import { h, show, ranking, points, MODES, Board } from './ui.js';
+import { sound } from './sound.js';
+
+const app = document.getElementById('app');
+const STALE_MS = 13000; // so lange ohne Lebenszeichen gilt ein Handy als weg
+let room = null;
+let net = null;
+let state = null;
+let deadline = null;
+let boards = [];
+let boardsTurn = null;
+let parts = {};
+let lastTick = null;
+const phones = {}; // cid -> { conn, playerId, seen }
+
+// ---------- Verbindung ----------
+function loadUsed() {
+  try { return JSON.parse(localStorage.getItem('dn-used')) || []; } catch (e) { return []; }
+}
+function saveUsed() {
+  try { localStorage.setItem('dn-used', JSON.stringify([...room.used])); } catch (e) { /* privater Modus */ }
+}
+
+function open(tries) {
+  const code = Net.makeCode();
+  let failed = false;
+  show(app, h('div.center', null, h('h1', null, 'Raum wird geöffnet')));
+  net = Net.host(code, {
+    onOpen() {
+      room = new Room(code, loadUsed());
+      room.addTv({ send: onRoom });
+    },
+    onConnect(cid) {
+      phones[cid] = { conn: { send: (m) => net.send(cid, m) }, playerId: null, seen: Date.now() };
+    },
+    onClose: drop,
+    onData(cid, m) {
+      const ph = phones[cid];
+      if (!room || !m || typeof m !== 'object') return;
+      if (!ph) return net.send(cid, { t: 'rejoin' });
+      ph.seen = Date.now();
+      if (m.t === 'ping') return net.send(cid, { t: ph.playerId ? 'pong' : 'rejoin' });
+      if (m.t === 'join') {
+        if (ph.playerId && room.players.has(ph.playerId)) return;
+        const known = room.players.size;
+        const res = room.join(ph.conn, m);
+        if (res.error) return net.send(cid, { t: 'error', msg: res.error });
+        ph.playerId = res.player.id;
+        if (room.players.size > known) sound.join();
+        return;
+      }
+      if (ph.playerId) room.handle(ph.playerId, m);
+    },
+    onError(err) {
+      if (failed || room) return;
+      failed = true;
+      net.close();
+      if (err && err.type === 'unavailable-id' && tries < 5) return open(tries + 1);
+      show(app, h('div.center', null,
+        h('h1', null, 'Keine Verbindung'),
+        h('p', null, 'Der Raum konnte nicht geöffnet werden. Prüf die Internetverbindung und versuch es nochmal.'),
+        h('button.btn', { onclick: () => open(0) }, 'Nochmal versuchen')));
+    },
+  });
+}
+
+function drop(cid) {
+  const ph = phones[cid];
+  if (!ph) return;
+  delete phones[cid];
+  if (room) room.disconnect(ph.conn);
+}
+
+setInterval(() => {
+  if (!room) return;
+  Object.keys(phones).forEach((cid) => { if (Date.now() - phones[cid].seen > STALE_MS) drop(cid); });
+  room.checkHost();
+}, 3000);
+
+// ---------- Anzeige ----------
+function onRoom(m) {
+  const b = boards[m.i];
+  if (m.t === 'state') return onState(m);
+  if (!b) return;
+  if (m.t === 'canvas') b.redraw(m.strokes);
+  else if (m.t === 'stroke') b.stroke(m.c, m.w, m.p);
+  else if (m.t === 'points') b.points(m.p);
+}
+
+function onState(s) {
+  const old = state;
+  state = s;
+  deadline = s.left === null ? null : Date.now() + s.left;
+  if (!old || old.phase !== s.phase) {
+    lastTick = null;
+    if (s.phase === 'draw' && old.phase === 'buzz') sound.wrong();
+    else if (s.phase === 'draw') sound.start();
+    else if (s.phase === 'buzz') sound.buzz();
+    else if (s.phase === 'reveal') (s.result.reason === 'right' ? sound.right : sound.over)();
+    else if (s.phase === 'end') sound.fanfare();
+    if (s.phase === 'choose') saveUsed();
+  }
+  render();
+}
+
+const playerById = (id) => state.players.find((p) => p.id === id) || { name: '?', color: '#ffffff' };
+const colorOf = (p) => (state.settings.mode === 'ffa' ? p.color : (state.teams[p.team] || p).color);
+
+function render() {
+  const s = state;
+  document.body.className = 'tv ' + s.phase;
+  document.body.style.setProperty('--c', s.buzz ? colorOf(playerById(s.buzz.id)) : '');
+  if (s.phase === 'lobby') lobby();
+  else if (s.phase === 'end') end();
+  else game();
+  tick();
+}
+
+function joinUrl() {
+  const base = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+  // Test-Parameter (?local, ?relayhost) an die Handys weitergeben
+  const extra = location.search.replace(/^\?/, '&');
+  return base + 'play.html?room=' + room.code + extra;
+}
+function qrCode() {
+  const qr = qrcode(0, 'M');
+  qr.addData(joinUrl());
+  qr.make();
+  const box = h('div.qr');
+  box.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 }); // nur selbst erzeugtes SVG
+  return box;
+}
+
+const chip = (p) => h('span.chip', { color: p.color, class: p.online ? 'chip' : 'chip off' }, p.name, p.id === state.hostId && h('small', null, 'Spielleitung'));
+
+function lobby() {
+  boards = [];
+  boardsTurn = null;
+  const s = state;
+  const m = MODES[s.settings.mode];
+  let people;
+  if (!s.players.length) people = h('p.wait', null, 'Noch niemand da. Handy raus und QR-Code scannen!');
+  else if (s.settings.mode === 'ffa') people = h('div.chips', null, s.players.map(chip));
+  else {
+    const free = s.players.filter((p) => p.team === null);
+    people = h('div', null,
+      h('div.teams', null, s.teams.map((t, i) => h('div.team', { color: t.color },
+        h('h3', null, 'Team ' + t.name),
+        h('div.names', null, s.players.filter((p) => p.team === i).map((p) => h('div', { class: p.online ? '' : 'off' }, p.name)))))),
+      free.length > 0 && h('div.chips.free', null, h('span.label', null, 'Noch ohne Team:'), free.map(chip)));
+  }
+  show(app, h('div.lobby', null,
+    h('div.joinbox', null, qrCode(),
+      h('p', null, 'Scannen oder Code eingeben'),
+      h('div.code', null, s.code)),
+    h('div.info', null,
+      h('h1.logo', null, 'Drawing Night'),
+      h('div.mode', null, h('b', null, m.name), h('span', null, m.text)),
+      people,
+      h('p.foot', null, s.players.length > 0 && 'Die Spielleitung wählt den Modus und startet am Handy. ',
+        !sound.ready() && 'Für Ton hier einmal klicken oder OK drücken.'))));
+}
+
+function headline() {
+  const s = state;
+  const names = s.drawers.map((d) => playerById(d.id).name);
+  if (s.phase === 'choose') {
+    return names.length > 1
+      ? ['Macht euch bereit!', names.join(' gegen ')]
+      : [names[0] + ' malt gleich', 'und sucht sich gerade ein Wort aus'];
+  }
+  if (s.phase === 'draw') return names.length > 1 ? ['Was malt euer Team?', 'Buzzer drücken, laut antworten'] : ['Was malt ' + names[0] + '?', 'Buzzer drücken, laut antworten'];
+  if (s.phase === 'buzz') {
+    const p = playerById(s.buzz.id);
+    return [p.name + ' ist dran!', (s.settings.mode === 'ffa' ? '' : 'Team ' + s.teams[s.buzz.team].name + '. ') + 'Sag die Antwort laut. ' + playerById(s.judgeId).name + ' wertet.'];
+  }
+  const r = s.result;
+  if (r.reason === 'right') {
+    const who = s.settings.mode === 'ffa'
+      ? playerById(r.id).name + ' und ' + names[0] + ' bekommen je ' + points(r.points)
+      : 'Team ' + s.teams[r.team].name + ' bekommt ' + points(r.points);
+    return [s.drawers[r.target].word, playerById(r.id).name + ' hat es erraten. ' + who + '.'];
+  }
+  const words = s.drawers.map((d) => d.word).filter(Boolean).join(' und ');
+  const why = r.reason === 'time' ? 'Die Zeit ist um.' : 'Runde übersprungen.';
+  return words ? [words, why + ' Diesmal gibt es keine Punkte.'] : [why, ''];
+}
+
+function game() {
+  const s = state;
+  const n = s.drawers.length;
+  const key = s.turnNo + ':' + n;
+  if (boardsTurn !== key) {
+    boardsTurn = key;
+    boards = s.drawers.map(() => new Board());
+    parts = { title: h('h1'), sub: h('p'), clock: h('div.clock'), bar: h('i'), side: h('div.side'), caps: s.drawers.map(() => h('div.cap')) };
+    parts.papers = boards.map((b, i) => h('div.paper', null, b.el, parts.caps[i]));
+    show(app, h('div.game', { class: 'game n' + n },
+      h('div.head', null, h('div.say', null, parts.title, parts.sub), parts.clock),
+      h('div.bar', null, parts.bar),
+      h('div.main', null, parts.papers, n === 1 && parts.side)));
+    fitBoards();
+  }
+  const [title, sub] = headline();
+  parts.title.textContent = title;
+  parts.sub.textContent = sub;
+  parts.papers.forEach((el, i) => {
+    const target = s.buzz ? s.buzz.target : s.result && s.result.reason === 'right' ? s.result.target : null;
+    el.className = 'paper' + (target !== null && target !== i ? ' dim' : '');
+  });
+  s.drawers.forEach((d, i) => {
+    const p = playerById(d.id);
+    parts.caps[i].style.setProperty('--c', colorOf(p));
+    if (n > 1) show(parts.caps[i], h('b', null, 'Team ' + s.teams[d.team].name), h('span', null, d.word || p.name), h('b', null, String(s.teams[d.team].score)));
+    else show(parts.caps[i], h('b', null, p.name), h('span', null, d.level ? points(d.level) : ''));
+  });
+  show(parts.side,
+    h('div.round', null, 'Bild ' + s.turnNo + ' von ' + s.totalTurns),
+    h('div.rank', null, ranking(s).slice(0, 10).map((x) => h('div.row', { color: x.color }, h('i', null, x.rank + '.'), h('span', null, x.name), h('b', null, String(x.score))))),
+    h('div.round', null, 'Mitspielen: ', h('b', null, s.code)));
+}
+
+function end() {
+  boards = [];
+  boardsTurn = null;
+  const list = ranking(state);
+  const win = list.filter((x) => x.rank === 1);
+  const title = win.length > 1 ? 'Gleichstand!' : win[0].name + ' gewinnt!';
+  document.body.style.setProperty('--c', win[0].color);
+  show(app, h('div.center.final', null,
+    h('h1', null, title),
+    h('div.rank', null, list.slice(0, 10).map((x) => h('div.row', { color: x.color }, h('i', null, x.rank + '.'), h('span', null, x.name), h('b', null, points(x.score))))),
+    h('p', null, 'Die Spielleitung kann am Handy eine neue Runde starten.')));
+}
+
+function tick() {
+  if (!state || !parts.clock || !state.drawers) return;
+  const s = state;
+  const left = deadline === null ? null : Math.max(0, deadline - Date.now());
+  const sec = left === null ? null : Math.ceil(left / 1000);
+  parts.clock.textContent = s.phase === 'reveal' || sec === null ? '' : s.phase === 'buzz' && sec === 0 ? 'Zeit!' : String(sec);
+  const draw = s.phase === 'draw' ? left : s.drawLeft;
+  parts.bar.style.width = (100 * draw) / (s.settings.seconds * 1000) + '%';
+  if (sec !== null && sec !== lastTick && sec > 0 && (s.phase === 'buzz' || (s.phase === 'draw' && sec <= 10))) {
+    if (lastTick !== null) sound.tick();
+  }
+  lastTick = sec;
+}
+setInterval(tick, 200);
+
+function fitBoards() {
+  boards.forEach((b, i) => { if (b.fit() && room.turn) b.redraw(room.turn.drawers[i].strokes); });
+}
+window.addEventListener('resize', fitBoards);
+sound.onReady(() => { if (state && state.phase === 'lobby') render(); });
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'f' && app.requestFullscreen) document.documentElement.requestFullscreen();
+});
+// Das Spiel lebt in diesem Tab: vor versehentlichem Schließen warnen.
+window.addEventListener('beforeunload', (e) => {
+  if (room && room.playing) { e.preventDefault(); e.returnValue = ''; }
+});
+
+function keepAwake() {
+  if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {});
+}
+document.addEventListener('visibilitychange', keepAwake);
+keepAwake();
+open(0);
