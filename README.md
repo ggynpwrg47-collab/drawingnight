@@ -9,14 +9,20 @@ Läuft wie Quiznight komplett im Browser, ohne eigenen Server und ohne App-Insta
 2. Mit den **Handys** den QR-Code scannen oder `…/play.html` öffnen und den Raum-Code eingeben.
 3. Wer zuerst beitritt, ist die **Spielleitung**: Modus, Malzeit und Rundenzahl wählen, starten.
 
+Der Ton am Fernseher geht von selbst an. Manche Browser verlangen dafür einmal einen Klick, dann erscheint unten der
+Knopf **„Ton einschalten“**. Kann der TV-Browser
+keine Namen vorlesen, übernimmt das Handy der Person, die gebuzzert hat.
+
 Alle Geräte am besten im selben WLAN. Der TV-Tab muss offen bleiben, denn dort läuft das Spiel.
 
 ## Ablauf einer Runde
 
 1. Wer malt, sucht sich am Handy eines von drei Wörtern aus (1, 2 oder 3 Punkte).
 2. Die Zeichnung erscheint live auf dem Fernseher.
-3. Wer es weiß, **buzzert**. Malen und Uhr stoppen, der TV zeigt groß, wer dran ist. Die Antwort wird **laut gesagt**.
-4. Gewertet wird per Tipp:
+3. Wer es weiß, **buzzert**. Malen und Uhr stoppen, der TV zeigt groß, wer dran ist. Dazu
+   ertönt der Buzzer, und der Name wird vorgelesen. Dann zählt der TV groß **5, 4, 3, 2, 1, Zeit um!** Die Antwort
+   wird **laut gesagt**.
+4. Gewertet wird per Tipp, das Urteil steht danach groß auf dem TV und kurz auf den Handys:
    - **Richtig:** Punkte, das Wort erscheint auf dem TV.
    - **Fast richtig:** Der TV zeigt es als Hinweis für alle. Keine Punkte, aber auch keine Sperre.
    - **Falsch:** es geht weiter, Person oder Team ist 8 Sekunden gesperrt.

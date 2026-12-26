@@ -150,8 +150,11 @@ test('Warteschlange: nacheinander raten, dann Pause für alle', () => {
   mock.timers.tick(TIMES.queue);
   buzz(e);
   assert.equal(g.room.turn.queue.length, 3, 'zu spät angestellt');
+  const no = g.tv.state().buzz.no;
   say('wrong');
   assert.equal(g.tv.state().buzz.id, b.id);
+  assert.equal(g.tv.state().buzz.no, no + 1);
+  assert.equal(g.tv.state().buzz.left, TIMES.verdict + TIMES.answer);
   g.room.handle(b.id, { t: 'leave' });
   assert.equal(g.tv.state().buzz.id, c.id);
   say('wrong');

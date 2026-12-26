@@ -9,7 +9,8 @@ const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b
 export const TIMES = {
   choose: 20000, // Wort aussuchen
   ready: 5000, // Duell: eigenes Wort lesen
-  answer: 10000, // Anzeige nach dem Buzzern
+  answer: 6500, // nach dem Buzzern: kurz der Name, dann 5, 4, 3, 2, 1 (nur Anzeige)
+  verdict: 1800, // so lange steht „Richtig“, „Fast richtig“ oder „Falsch“ groß da
   lock: 8000, // Sperre nach falscher Antwort (zählt nur Malzeit)
   pause: 3000, // Buzzerpause für alle, nachdem geraten wurde
   queue: 3000, // so lange darf man sich nach dem ersten Buzzer noch anstellen
@@ -46,6 +47,8 @@ export class Room {
     this.turn = null;
     this.timer = null;
     this.deadline = null;
+    this.canSpeak = () => true; // ob der Fernseher Namen vorlesen kann
+    this.guessNo = 0;
     this.onEnd = null;
     this.offset = 0;
     this.pausedAt = null;
@@ -363,10 +366,11 @@ export class Room {
     if (this.settings.mode === 'duel') {
       const d = t.drawers.find((x) => x.team === p.team);
       if (this.phase !== 'draw' || t.over || d.buzz) return;
-      d.buzz = Object.assign(entry, { until: this.now() + TIMES.answer });
+      d.buzz = Object.assign(entry, { no: ++this.guessNo, until: this.now() + TIMES.answer });
       this.freeze(d);
     } else if (this.phase === 'draw') {
       t.drawLeft = this.drawLeft();
+      entry.no = ++this.guessNo;
       t.queue = [entry];
       t.asked = [this.lockKey(p)];
       t.queueUntil = this.now() + TIMES.queue;
@@ -429,7 +433,8 @@ export class Room {
     const t = this.turn;
     t.queue.shift();
     if (t.queue.length) {
-      this.setPhase('buzz', TIMES.answer);
+      t.queue[0].no = ++this.guessNo;
+      this.setPhase('buzz', TIMES.verdict + TIMES.answer);
       return this.broadcast();
     }
     // Danach darf kurz niemand buzzern, damit wieder gemalt werden kann.
@@ -532,11 +537,12 @@ export class Room {
       teams: Array.from({ length: this.settings.teamCount }, (_, i) => ({
         name: TEAM_NAMES[i], color: COLORS[i], score: this.teamScores[i] || 0,
       })),
+      tvSpeaks: this.canSpeak(),
       paused: this.pausedAt === null ? null : this.pausedBy,
       turnNo: this.turnNo, totalTurns: this.totalTurns,
       left: this.deadline ? Math.max(0, this.deadline - this.now()) : null,
     };
-    const guess = (b) => b && { id: b.id, team: b.team, left: Math.max(0, (b.until || this.deadline) - this.now()) };
+    const guess = (b) => b && { no: b.no, id: b.id, team: b.team, left: Math.max(0, (b.until || this.deadline) - this.now()) };
     if (inTurn) {
       v.drawLeft = this.drawLeft();
       v.drawers = t.drawers.map((d) => ({

@@ -1,7 +1,7 @@
 // Fernseher: führt das Spiel (Room) und zeigt es an. Kein ?. oder ??, siehe game.js.
-import { Room } from './game.js';
-import { h, show, ranking, points, MODES, Board } from './ui.js';
-import { sound } from './sound.js';
+import { Room, TIMES } from './game.js';
+import { h, show, ranking, points, MODES, Board, countdown, VERDICTS } from './ui.js';
+import { sound, speak, canSpeak } from './sound.js';
 
 const app = document.getElementById('app');
 const STALE_MS = 13000; // so lange ohne Lebenszeichen gilt ein Handy als weg
@@ -12,7 +12,10 @@ let deadline = null;
 let boards = [];
 let boardsTurn = null;
 let parts = {};
-let answers = []; // Duell: bis wann das jeweilige Team antworten soll
+let answers = []; // je Blatt: wer gerade rät und bis wann
+let lastGuess = 0;
+let beeped = {}; // letzte gepiepte Zahl je Antwort
+let stamps = []; // je Blatt: Urteil, das gerade groß dasteht
 let lastTick = null;
 let stateAt = 0;
 const now = () => (state.paused ? stateAt : Date.now()); // in der Pause steht die Anzeige still
@@ -34,6 +37,7 @@ function open(tries) {
   net = Net.host(code, {
     onOpen() {
       room = new Room(code, loadUsed());
+      room.canSpeak = canSpeak;
       room.addTv({ send: onRoom });
     },
     onConnect(cid) {
@@ -108,12 +112,27 @@ function onState(s) {
     if (s.phase === 'choose') saveUsed();
   }
   const same = old && old.turnNo === s.turnNo;
-  if (s.note && !(same && old.note && old.note.no === s.note.no)) {
+  if (!same) { stamps = []; beeped = {}; }
+  const judged = s.note && !(same && old.note && old.note.no === s.note.no);
+  if (judged) {
     noteUntil = Date.now() + 4000;
     sound[s.note.verdict]();
-  } else if (guessing(s) > (same ? guessing(old) : 0)) sound.buzz();
-  answers = s.drawers ? s.drawers.map((d) => (d.buzz ? Date.now() + d.buzz.left : null)) : [];
+    stamp(s.note.verdict, s.note.target, playerById(s.note.id).name);
+  }
+  if (s.phase === 'reveal' && old.phase !== 'reveal' && s.result.reason === 'right') stamp('right', s.result.target, playerById(s.result.id).name);
+  if (guessing(s) > (same ? guessing(old) : 0)) sound.buzz();
+  (s.drawers || []).map((d) => d.buzz).concat(s.buzz).filter((b) => b && b.no > lastGuess).sort((a, b) => a.no - b.no).forEach((b) => {
+    lastGuess = b.no;
+    // Erst der Buzzer oder das Urteil, dann der Name
+    if (canSpeak()) speak(playerById(b.id).name + ' ist dran!', judged && s.phase === 'buzz' ? TIMES.verdict : 600);
+  });
+  answers = s.drawers ? s.drawers.map((d) => { const b = d.buzz || s.buzz; return b ? { no: b.no, until: Date.now() + b.left } : null; }) : [];
   render();
+}
+
+// Urteil groß anzeigen: im Duell auf dem Blatt des Teams, sonst über den ganzen Bildschirm
+function stamp(verdict, target, name) {
+  stamps[target] = { verdict, name, until: Date.now() + TIMES.verdict };
 }
 
 const guessing = (s) => (s.drawers ? (s.buzz ? 1 + s.queue.length : 0) + s.drawers.filter((d) => d.buzz).length : 0);
@@ -172,8 +191,7 @@ function lobby() {
       h('h1.logo', null, 'Drawing Night'),
       h('div.mode', null, h('b', null, m.name), h('span', null, m.text)),
       people,
-      h('p.foot', null, s.players.length > 0 && 'Die Spielleitung wählt den Modus und startet am Handy. ',
-        !sound.ready() && 'Für Ton hier einmal klicken oder OK drücken.'))));
+      h('p.foot', null, s.players.length > 0 && 'Die Spielleitung wählt den Modus und startet am Handy.'))));
 }
 
 function headline() {
@@ -216,8 +234,8 @@ function game() {
   if (boardsTurn !== key) {
     boardsTurn = key;
     boards = s.drawers.map(() => new Board());
-    parts = { title: h('h1'), sub: h('p'), clock: h('div.clock'), bar: h('i'), side: h('div.side'), caps: s.drawers.map(() => h('div.cap')) };
-    parts.papers = boards.map((b, i) => h('div.paper', null, b.el, parts.caps[i]));
+    parts = { title: h('h1'), sub: h('p'), clock: h('div.clock'), bar: h('i'), side: h('div.side'), caps: s.drawers.map(() => h('div.cap')), over: s.drawers.map(() => h('div.over')) };
+    parts.papers = boards.map((b, i) => h('div.paper', null, b.el, parts.over[i], parts.caps[i]));
     show(app, h('div.game', { class: 'game n' + n },
       h('div.head', null, h('div.say', null, parts.title, parts.sub), parts.clock),
       h('div.bar', null, parts.bar),
@@ -236,11 +254,12 @@ function game() {
     const p = playerById(d.id);
     parts.caps[i].style.setProperty('--c', colorOf(p));
     const nt = n > 1 && s.phase === 'draw' ? note() : null;
-    if (d.buzz) show(parts.caps[i], h('b', null, playerById(d.buzz.id).name + ' ist dran!'), h('b.left'));
+    if (d.buzz) show(parts.caps[i], h('b', null, playerById(d.buzz.id).name + ' ist dran!'));
     else if (nt && nt.target === i) show(parts.caps[i], h('b', null, nt.verdict === 'close' ? 'Fast richtig!' : 'Leider falsch'), h('span', null, playerById(nt.id).name));
     else if (n > 1) show(parts.caps[i], h('b', null, 'Team ' + s.teams[d.team].name), h('span', null, d.word || p.name), h('b', null, String(s.teams[d.team].score)));
     else show(parts.caps[i], h('b', null, p.name), h('span', null, d.level ? points(d.level) : ''));
   });
+  if (s.buzz) return show(parts.side, h('div.count'));
   show(parts.side,
     h('div.round', null, 'Bild ' + s.turnNo + ' von ' + s.totalTurns),
     h('div.rank', null, ranking(s).slice(0, 10).map((x) => h('div.row', { color: x.color }, h('i', null, x.rank + '.'), h('span', null, x.name), h('b', null, String(x.score))))),
@@ -260,31 +279,58 @@ function end() {
     h('p', null, 'Die Spielleitung kann am Handy eine neue Runde starten.')));
 }
 
+// Ziffern bekommen eine viel größere Schrift als Wörter.
+function setText(el, text, cls) {
+  el.className = el.className.split(' ')[0] + (/^\d$/.test(text) ? ' digit' : '') + (cls ? ' ' + cls : '');
+  if (el.textContent !== text) el.textContent = text;
+}
+
 function tick() {
-  if (!state || !parts.clock || !state.drawers) return;
+  if (!state || !parts.clock || !state.drawers) { document.getElementById('verdict').className = ''; return; }
   if (noteUntil && Date.now() >= noteUntil) { noteUntil = 0; return render(); }
-  parts.caps.forEach((c, i) => {
-    const el = c.querySelector('.left');
-    if (el && answers[i]) el.textContent = String(Math.max(0, Math.ceil((answers[i] - now()) / 1000)));
-  });
   const s = state;
+  const n = s.drawers.length;
+  let big = null;
+  parts.caps.forEach((c, i) => {
+    const a = answers[i];
+    const st = stamps[i] && Date.now() < stamps[i].until ? stamps[i] : null;
+    const text = a && !st ? countdown(a.until - now()) : '';
+    if (a && text && beeped[a.no] !== text && !s.paused) {
+      beeped[a.no] = text;
+      if (text === 'Zeit um!') sound.timeup(); else sound.beep(Number(text));
+    }
+    const full = st && (n === 1 || st.verdict === 'right');
+    if (st && full) big = st;
+    setText(parts.over[i], n > 1 && st && !full ? VERDICTS[st.verdict] : n > 1 ? text : '', n > 1 && st && !full ? st.verdict : '');
+    const side = parts.side.querySelector('.count');
+    if (n === 1 && side) setText(side, text || playerById(s.buzz.id).name, '');
+  });
+  const v = document.getElementById('verdict');
+  v.className = big ? 'on ' + big.verdict : '';
+  if (big) show(v, h('b', null, VERDICTS[big.verdict]), h('span', null, big.name));
   const left = deadline === null ? null : Math.max(0, deadline - now());
   const sec = left === null ? null : Math.ceil(left / 1000);
-  parts.clock.textContent = s.phase === 'reveal' || sec === null ? '' : s.phase === 'buzz' && sec === 0 ? 'Zeit!' : String(sec);
+  parts.clock.textContent = ['reveal', 'buzz'].includes(s.phase) || sec === null ? '' : String(sec);
   const draw = s.phase === 'draw' ? left : s.drawLeft;
   parts.bar.style.width = (100 * draw) / (s.settings.seconds * 1000) + '%';
-  if (sec !== null && sec !== lastTick && sec > 0 && (s.phase === 'buzz' || (s.phase === 'draw' && sec <= 10))) {
+  if (sec !== null && sec !== lastTick && sec > 0 && s.phase === 'draw' && sec <= 10) {
     if (lastTick !== null) sound.tick();
   }
   lastTick = sec;
 }
-setInterval(tick, 200);
+setInterval(tick, 100);
 
 function fitBoards() {
   boards.forEach((b, i) => { if (b.fit() && room.turn) b.redraw(room.turn.drawers[i].strokes); });
 }
 window.addEventListener('resize', fitBoards);
-sound.onReady(() => { if (state && state.phase === 'lobby') render(); });
+// Ton sofort einschalten. Nur wenn der Browser dafür einen Klick verlangt, erscheint der Knopf.
+sound.enable();
+sound.onReady(() => sound.join());
+setInterval(() => {
+  if (!sound.ready()) sound.enable();
+  document.getElementById('mute').className = sound.ready() ? '' : 'on';
+}, 1000);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'f' && app.requestFullscreen) document.documentElement.requestFullscreen();
 });

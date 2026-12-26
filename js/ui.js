@@ -29,6 +29,13 @@ export const MODES = {
 };
 export const points = (n) => (n === 1 ? '1 Punkt' : n + ' Punkte');
 
+// Anzeige nach dem Buzzern: erst nichts, dann 5 bis 1, dann „Zeit um!“
+export function countdown(ms) {
+  const n = Math.ceil(ms / 1000);
+  return n > 5 ? '' : n > 0 ? String(n) : 'Zeit um!';
+}
+export const VERDICTS = { right: 'Richtig!', close: 'Fast richtig!', wrong: 'Falsch!' };
+
 // Rangliste mit geteilten Plätzen; je nach Modus Teams oder Personen
 export function ranking(s) {
   const list = (s.settings.mode === 'ffa' ? s.players : s.teams.map((t) => Object.assign({}, t, { name: 'Team ' + t.name })))

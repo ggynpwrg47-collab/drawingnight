@@ -1,5 +1,6 @@
 // Handy: Beitreten, Malen, Buzzern, Werten.
-import { h, show, ranking, points, MODES, Board } from './ui.js';
+import { h, show, ranking, points, MODES, Board, countdown, VERDICTS } from './ui.js';
+import { sound, speak } from './sound.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
@@ -151,8 +152,25 @@ function onState(s) {
   const turnOf = (x) => (x && x.you.buzz ? x.you.buzz.id : null);
   if (turnOf(s) && turnOf(s) !== turnOf(old) && (turnOf(s) === s.you.id || s.you.drawer)) vibrate(200);
   if (s.phase === 'choose' && s.you.drawer && (!old || old.phase !== 'choose')) vibrate([80, 60, 80]);
+  if (old && old.turnNo === s.turnNo) {
+    const n = s.note;
+    const mine = n && (s.settings.mode !== 'duel' || s.drawers[n.target].team === byId(s.you.id).team);
+    if (mine && !(old.note && old.note.no === n.no)) flash(n.verdict);
+    else if (s.phase === 'reveal' && old.phase !== 'reveal' && s.result.reason === 'right') flash('right');
+  }
+  // Kann der Fernseher nicht vorlesen, übernimmt das Handy der Person, die dran ist.
+  if (!s.tvSpeaks && turnOf(s) === s.you.id && turnOf(old) !== s.you.id) speak(byId(s.you.id).name + ' ist dran!', 600);
   render();
   pauseScreen();
+}
+
+let flashTimer;
+function flash(verdict) {
+  const el = document.getElementById('verdict');
+  el.className = 'on ' + verdict;
+  show(el, h('b', null, VERDICTS[verdict]));
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { el.className = ''; }, 1200);
 }
 
 // Liegt über dem Spiel, damit das Blatt darunter erhalten bleibt.
@@ -253,6 +271,7 @@ function press(e) {
   e.preventDefault();
   if (Date.now() < lockUntil) return;
   vibrate(60);
+  sound.buzz();
   send({ t: 'buzz' });
 }
 const pressKey = (e) => { if (e.key === 'Enter' || e.key === ' ') press(e); };
@@ -270,6 +289,7 @@ function verdict() {
   return h('div.verdict', null,
     h('p', null, h('b', null, byId(state.you.buzz.id).name), ' rät. Gesucht ist'),
     h('h1', null, state.you.word),
+    h('p', { id: 'say' }, 'War es richtig?'),
     j('right', 'Richtig'),
     h('div.two', null, j('close', 'Fast richtig'), j('wrong', 'Falsch')));
 }
@@ -278,7 +298,7 @@ function waiting() {
   const s = state;
   const b = s.you.buzz;
   if (s.you.drawer) return b ? verdict() : h('div.center', null, h('p', null, 'Ein anderes Team darf noch antworten.'));
-  if (b.id === s.you.id) return h('div.center.go', null, h('h1.big', null, 'Du bist dran!'), h('p', null, 'Sag deine Antwort laut!'));
+  if (b.id === s.you.id) return h('div.center.go', null, h('h1', null, 'Du bist dran!'), h('div.count', { id: 'count' }), h('p', null, 'Sag deine Antwort laut!'));
   const place = s.queue.indexOf(s.you.id);
   if (place >= 0) return h('div.center', null, h('h1', null, byId(b.id).name + ' rät'), h('p', null, place === 0 ? 'Danach bist du dran. Überleg dir deine Antwort!' : 'Du bist an Platz ' + (place + 1) + ' der Warteschlange.'));
   return h('div.center', null, h('h1', null, byId(b.id).name + ' rät'),
@@ -413,6 +433,14 @@ function tick() {
   const now = state.paused ? stateAt : Date.now();
   const el = document.getElementById('time');
   if (el) el.textContent = deadline === null || state.phase === 'reveal' ? '' : String(Math.max(0, Math.ceil((deadline - now) / 1000)));
+  if (state.you.buzz && !state.paused) {
+    const text = countdown(deadline - now);
+    if (el) el.textContent = text === 'Zeit um!' ? '' : text;
+    const c = document.getElementById('count');
+    if (c) { c.textContent = text; c.className = 'count' + (text.length === 1 ? ' digit' : ''); }
+    const say = document.getElementById('say');
+    if (say) say.textContent = text === 'Zeit um!' ? 'Zeit um! War es richtig?' : 'War es richtig?';
+  }
   const q = document.getElementById('queue');
   if (q && now >= queueUntil) q.remove();
   const b = document.getElementById('buzzer');
@@ -422,7 +450,7 @@ function tick() {
   b.textContent = wait > 0 ? String(wait) : 'Buzzer';
   document.getElementById('buzzhint').textContent = wait > 0 ? WHY[state.you.lock.why] : 'Drücken, sobald du es weißt';
 }
-setInterval(tick, 200);
+setInterval(tick, 100);
 
 // Nach dem Neuladen direkt zurück ins laufende Spiel
 if (me.token && me.code && (!params.get('room') || params.get('room').toUpperCase() === me.code)) {
