@@ -23,10 +23,36 @@ export function show(root, ...kids) {
 }
 
 export const MODES = {
-  ffa: { name: 'Alle gegen alle', text: 'Eine Person malt, alle anderen buzzern. Punkte gibt es fürs Erraten und fürs Malen.' },
-  teams: { name: 'Teams', text: 'Eine Person malt, alle Teams buzzern. Errät es das eigene Team, gibt es einen Punkt extra.' },
-  duel: { name: 'Duell', text: 'Alle Teams malen gleichzeitig, jedes rät sein eigenes Bild. Das schnellste Team holt die Punkte.' },
+  ffa: {
+    name: 'Alle gegen alle', text: 'Jeder spielt für sich.',
+    steps: [
+      'Eine Person sucht sich ein Wort aus und malt es auf dem Handy.',
+      'Wer es erkennt, buzzert und sagt die Antwort laut.',
+      'Wer malt, tippt: Richtig, Fast richtig oder Falsch.',
+      'Richtig bringt beiden 1 bis 3 Punkte: fürs Raten und fürs Malen.',
+    ],
+  },
+  teams: {
+    name: 'Teams', text: 'Die Teams malen abwechselnd, alle raten mit.',
+    steps: [
+      'Eine Person malt, alle Teams dürfen buzzern, auch das eigene.',
+      'Wer buzzert, sagt die Antwort laut. Wer malt, wertet.',
+      'Richtig bringt dem Team 1 bis 3 Punkte.',
+      'Errät es das eigene Team, gibt es einen Punkt extra.',
+    ],
+  },
+  duel: {
+    name: 'Duell', text: 'Alle Teams malen gleichzeitig um die Wette.',
+    steps: [
+      'Aus jedem Team malt eine Person. Jedes Team hat ein anderes Wort.',
+      'Ratet nur das Bild eures eigenen Teams: buzzern, laut antworten.',
+      'Wer bei euch malt, wertet. Die anderen Teams malen so lange weiter.',
+      'Das erste Team mit der richtigen Antwort holt die Punkte.',
+    ],
+  },
 };
+// Kurzanleitung zum gewählten Modus
+export const guide = (mode) => h('ol.steps', null, MODES[mode].steps.map((t) => h('li', null, t)));
 export const points = (n) => (n === 1 ? '1 Punkt' : n + ' Punkte');
 
 // Anzeige nach dem Buzzern: erst nichts, dann 5 bis 1, dann „Zeit um!“

@@ -1,6 +1,6 @@
 // Fernseher: führt das Spiel (Room) und zeigt es an. Kein ?. oder ??, siehe game.js.
 import { Room, TIMES } from './game.js';
-import { h, show, ranking, points, MODES, Board, countdown, VERDICTS } from './ui.js';
+import { h, show, ranking, points, MODES, guide, Board, countdown, VERDICTS } from './ui.js';
 import { sound, speak, canSpeak } from './sound.js';
 
 const app = document.getElementById('app');
@@ -189,7 +189,7 @@ function lobby() {
       h('div.code', null, s.code)),
     h('div.info', null,
       h('h1.logo', null, 'Drawing Night'),
-      h('div.mode', null, h('b', null, m.name), h('span', null, m.text)),
+      h('div.mode', null, h('b', null, m.name), h('span', null, m.text), guide(s.settings.mode)),
       people,
       h('p.foot', null, s.players.length > 0 && 'Die Spielleitung wählt den Modus und startet am Handy.'))));
 }
@@ -281,7 +281,7 @@ function end() {
 
 // Ziffern bekommen eine viel größere Schrift als Wörter.
 function setText(el, text, cls) {
-  el.className = el.className.split(' ')[0] + (/^\d$/.test(text) ? ' digit' : '') + (cls ? ' ' + cls : '');
+  el.className = el.className.split(' ')[0] + (/^\d$/.test(text) ? ' digit' : text && !cls ? ' msg' : '') + (cls ? ' ' + cls : '');
   if (el.textContent !== text) el.textContent = text;
 }
 

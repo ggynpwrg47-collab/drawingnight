@@ -1,5 +1,5 @@
 // Handy: Beitreten, Malen, Buzzern, Werten.
-import { h, show, ranking, points, MODES, Board, countdown, VERDICTS } from './ui.js';
+import { h, show, ranking, points, MODES, guide, Board, countdown, VERDICTS } from './ui.js';
 import { sound, speak } from './sound.js';
 
 const app = document.getElementById('app');
@@ -223,6 +223,14 @@ function choice(label, value, options, onpick) {
     h('div.seg', null, options.map(([v, text]) => h('button', { type: 'button', 'aria-pressed': String(v === value), onclick: () => onpick(v) }, text))));
 }
 
+// Bei der Spielleitung zugeklappt, damit die Einstellungen im Blick bleiben
+let helpOpen = null;
+function help(mode) {
+  const open = helpOpen === null ? !isHost() : helpOpen;
+  const el = h('details.help', { open }, h('summary', { onclick: () => { helpOpen = !el.open; } }, 'So funktioniert der Modus'), guide(mode));
+  return el;
+}
+
 function lobby(my) {
   const s = state;
   const set = s.settings;
@@ -237,12 +245,12 @@ function lobby(my) {
     host
       ? h('section', null, h('h2', null, 'Du leitest das Spiel'),
         choice('Modus', set.mode, Object.keys(MODES).map((k) => [k, MODES[k].name]), (mode) => send({ t: 'settings', mode })),
-        h('p.hint', null, MODES[set.mode].text),
+        h('p.hint', null, MODES[set.mode].text), help(set.mode),
         set.mode !== 'ffa' && choice('Anzahl Teams', set.teamCount, [2, 3, 4].map((n) => [n, String(n)]), (teamCount) => send({ t: 'settings', teamCount })),
         choice('Malzeit in Sekunden', set.seconds, [60, 90, 120].map((n) => [n, String(n)]), (seconds) => send({ t: 'settings', seconds })),
         set.mode !== 'duel' && choice('Wenn mehrere buzzern', set.queue, [[true, 'Nacheinander raten'], [false, 'Nur wer zuerst drückt']], (queue) => send({ t: 'settings', queue })),
         choice('Wie oft malt jeder?', set.rounds, [1, 2, 3].map((n) => [n, n + '×']), (rounds) => send({ t: 'settings', rounds })))
-      : h('section', null, h('h2', null, MODES[set.mode].name), h('p.hint', null, MODES[set.mode].text)),
+      : h('section', null, h('h2', null, MODES[set.mode].name), h('p.hint', null, MODES[set.mode].text), help(set.mode)),
     set.mode === 'ffa'
       ? h('section', null, h('h2', null, 'Dabei sind'), h('div.people', null, s.players.map(person)))
       : h('section', null, h('h2', null, my.team === null ? 'Tippe auf dein Team' : 'Teams'),

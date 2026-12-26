@@ -36,6 +36,8 @@ gebuzzert hat, darf noch zu Ende raten.
 
 ## Modi
 
+Eine Kurzanleitung zum gewählten Modus steht vor dem Start auf dem Fernseher und auf den Handys.
+
 | Modus | Wer malt | Wer rät | Wer wertet | Punkte |
 |---|---|---|---|---|
 | Alle gegen alle (ab 2) | eine Person | alle anderen | wer malt | Wortpunkte für beide |

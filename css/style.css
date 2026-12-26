@@ -42,7 +42,9 @@ canvas { display: block; width: 100%; height: 100%; }
 .tv .count { padding-top: 20vh; }
 .tv .count.digit { font-size: 62vh; padding-top: 6vh; }
 .over { position: absolute; top: 0; left: 0; right: 0; bottom: 6vh; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 900; line-height: 1; color: var(--ink); font-size: 11vh; }
-.over.digit { font-size: 52vh; opacity: .8; }
+.over.digit { font-size: 52vh; opacity: .16; }
+.over.msg { align-items: flex-end; padding-bottom: 1.5vh; font-size: 7vh; }
+.n4 .over.msg { font-size: 5vh; }
 .over.right, .over.close, .over.wrong { border-radius: 1.6vh 1.6vh 0 0; }
 .n3 .over { font-size: 9vh; }
 .n3 .over.digit { font-size: 40vh; }
@@ -70,8 +72,11 @@ canvas { display: block; width: 100%; height: 100%; }
 .qr svg { display: block; width: 42vh; height: 42vh; }
 .joinbox .code { font-size: 11vh; font-weight: 900; letter-spacing: .08em; line-height: 1; margin-top: 1.5vh; }
 .info { flex: 1; min-width: 0; }
-.info .logo { font-size: 11vh; margin-bottom: 3vh; }
-.mode { margin-bottom: 4vh; font-size: 3vh; color: var(--muted); }
+.info .logo { font-size: 9vh; margin-bottom: 2vh; }
+.steps { margin: 1.4vh 0 0; padding-left: 1.3em; color: var(--text); }
+.steps li { margin-bottom: .3em; line-height: 1.2; }
+.steps li::marker { color: var(--sun); font-weight: 800; }
+.mode { margin-bottom: 3vh; font-size: 3vh; color: var(--muted); }
 .mode b { display: block; font-size: 4.4vh; color: var(--text); }
 .wait { font-size: 3.6vh; }
 .chip { display: inline-block; margin: 0 1.2vh 1.2vh 0; padding: .45em .8em .3em; border-radius: 2em; background: var(--c); color: var(--ink); font-weight: 800; font-size: 3.2vh; }
@@ -145,6 +150,8 @@ canvas { display: block; width: 100%; height: 100%; }
 .phone section { margin-top: 20px; }
 .hint { color: var(--muted); font-size: 15px; }
 .hint.mid { text-align: center; margin: 24px 0; }
+.help { margin-top: 10px; padding: 12px 14px 8px; border-radius: 12px; background: var(--card); font-size: 16px; }
+.help summary { font-weight: 700; padding-bottom: 4px; cursor: pointer; }
 .choice { margin: 14px 0 8px; }
 .choice .label { font-size: 15px; margin-bottom: 6px; }
 .seg { display: flex; background: var(--card); border-radius: 12px; padding: 4px; }
