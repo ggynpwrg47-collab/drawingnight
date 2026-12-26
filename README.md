@@ -23,7 +23,7 @@ Alle Geräte am besten im selben WLAN. Der TV-Tab muss offen bleiben, denn dort 
    ertönt der Buzzer, und der Name wird vorgelesen. Dann zählt der TV groß **5, 4, 3, 2, 1, Zeit um!** Die Antwort
    wird **laut gesagt**.
 4. Gewertet wird per Tipp, das Urteil steht danach groß auf dem TV und kurz auf den Handys:
-   - **Richtig:** Punkte, das Wort erscheint auf dem TV.
+   - **Richtig** (mit kurzer Rückfrage)**:** Punkte, das Wort erscheint auf dem TV.
    - **Fast richtig:** Der TV zeigt es als Hinweis für alle. Keine Punkte, aber auch keine Sperre.
    - **Falsch:** es geht weiter, Person oder Team ist 8 Sekunden gesperrt.
 5. Buzzern mehrere innerhalb von 3 Sekunden, raten sie **nacheinander**. Erst wenn alle daneben lagen, wird

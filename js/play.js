@@ -292,13 +292,26 @@ function buzzer() {
     h('p', { id: 'buzzhint' }, 'Drücken, sobald du es weißt'));
 }
 
+// „Richtig“ beendet die Runde und wird deshalb nachgefragt; gemerkt wird, für welche Antwort.
+let confirming = null;
 function verdict() {
+  const ask = (no) => () => { confirming = no; render(); };
+  if (confirming === state.you.buzz.no) {
+    // Die Knöpfe liegen bewusst nicht dort, wo eben „Richtig“ war: Ein Doppeltipp löst nichts aus.
+    return h('div.verdict', null,
+      h('p', null, 'Gesucht ist'),
+      h('h1', null, state.you.word),
+      h('p.sure', null, 'War die Antwort von ' + byId(state.you.buzz.id).name + ' wirklich richtig? Dann endet die Runde.'),
+      h('div.two', null,
+        h('button.v.close', { onclick: ask(null) }, 'Zurück'),
+        h('button.v.yes', { onclick: () => send({ t: 'judge', verdict: 'right' }) }, 'Ja, richtig')));
+  }
   const j = (v, text) => h('button', { class: 'v ' + v, onclick: () => send({ t: 'judge', verdict: v }) }, text);
   return h('div.verdict', null,
     h('p', null, h('b', null, byId(state.you.buzz.id).name), ' rät. Gesucht ist'),
     h('h1', null, state.you.word),
     h('p', { id: 'say' }, 'War es richtig?'),
-    j('right', 'Richtig'),
+    h('button.v.right', { onclick: ask(state.you.buzz.no) }, 'Richtig'),
     h('div.two', null, j('close', 'Fast richtig'), j('wrong', 'Falsch')));
 }
 

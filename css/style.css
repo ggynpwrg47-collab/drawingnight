@@ -192,6 +192,8 @@ canvas { display: block; width: 100%; height: 100%; }
 .line [aria-pressed=true] { background: #fff; color: var(--ink); }
 .verdict { margin: auto 0; display: flex; flex-direction: column; gap: 10px; text-align: center; padding-top: 8px; }
 .v { width: 100%; min-height: 68px; padding-top: 4px; border-radius: 16px; font-size: 22px; font-weight: 800; color: var(--ink); }
+.v.yes { background: #4fdc90; }
+.sure { display: flex; align-items: center; justify-content: center; min-height: 109px; font-size: 19px; }
 .v.right { background: #4fdc90; min-height: 84px; font-size: 28px; }
 .v.wrong { background: #ff6b5e; }
 .v.close { background: #fff; }
