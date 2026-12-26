@@ -18,6 +18,8 @@ let joined = false;
 let state = null;
 let deadline = null;
 let lockUntil = 0;
+let queueUntil = 0;
+let stateAt = 0;
 let heard = 0;
 let retry = null;
 let paused = false; // Verbindung absichtlich nicht wieder aufbauen
@@ -83,6 +85,7 @@ function onMessage(m) {
 function leaveLocal() {
   joined = false;
   state = null;
+  pauseScreen();
   boardKey = null;
   delete me.token;
   save();
@@ -139,12 +142,30 @@ const vibrate = (p) => { if (navigator.vibrate) navigator.vibrate(p); };
 function onState(s) {
   const old = state;
   state = s;
-  deadline = s.left === null ? null : Date.now() + s.left;
-  lockUntil = Date.now() + (s.you.lock || 0);
+  const left = s.you.buzz ? s.you.buzz.left : s.left;
+  stateAt = Date.now();
+  deadline = left === null ? null : stateAt + left;
+  lockUntil = stateAt + (s.you.lock ? s.you.lock.left : 0);
+  queueUntil = stateAt + (s.you.queueLeft || 0);
   offline(false);
-  if (s.phase === 'buzz' && (!old || old.phase !== 'buzz') && (s.buzz.id === s.you.id || s.judgeId === s.you.id)) vibrate(200);
+  const turnOf = (x) => (x && x.you.buzz ? x.you.buzz.id : null);
+  if (turnOf(s) && turnOf(s) !== turnOf(old) && (turnOf(s) === s.you.id || s.you.drawer)) vibrate(200);
   if (s.phase === 'choose' && s.you.drawer && (!old || old.phase !== 'choose')) vibrate([80, 60, 80]);
   render();
+  pauseScreen();
+}
+
+// Liegt über dem Spiel, damit das Blatt darunter erhalten bleibt.
+function pauseScreen() {
+  const on = !!(state && state.paused);
+  document.body.classList.toggle('paused', on);
+  const el = document.getElementById('pause');
+  if (!on) return show(el);
+  active = false;
+  pending = [];
+  show(el, h('i.bars'), h('h1', null, 'Pause'), h('p', null, state.paused + ' hat angehalten'),
+    h('button.btn', { onclick: () => send({ t: 'resume' }) }, 'Weiterspielen'),
+    isHost() && h('button.btn.second', { onclick: () => { if (confirm('Spiel jetzt beenden?')) send({ t: 'stop' }); } }, 'Spiel beenden'));
 }
 
 function render() {
@@ -153,20 +174,22 @@ function render() {
   document.body.classList.add('phone');
   document.body.style.setProperty('--c', colorOf(my));
   const drawing = s.you.drawer && (s.phase === 'draw' || s.phase === 'buzz');
-  if (!drawing) { boardKey = null; board = null; }
+  if (!drawing) { boardKey = null; board = null; document.body.classList.remove('frozen'); }
   if (s.phase === 'lobby') return lobby(my);
   if (s.phase === 'end') return end();
   if (drawing) return drawScreen();
   let body;
   if (s.phase === 'choose') body = chooseScreen();
+  else if (s.you.buzz) body = waiting();
+  else if (s.over) body = h('div.center', null, h('h1', null, 'Zeit um!'), h('p', null, 'Die letzten Antworten zählen noch.'));
   else if (s.phase === 'draw') body = buzzer();
-  else if (s.phase === 'buzz') body = waiting();
   else body = reveal();
   show(app, top(), body, hostBar());
   tick();
 }
 
-const top = () => h('header', null, h('span.me', null, byId(state.you.id).name), h('span.time', { id: 'time' }));
+const top = () => h('header', null, h('span.me', null, byId(state.you.id).name), h('div.corner', null, h('span.time', { id: 'time' }),
+  state.phase !== 'end' && h('button.pausebtn', { 'aria-label': 'Pause', onclick: () => send({ t: 'pause' }) }, h('i.bars'))));
 
 function hostBar() {
   if (!isHost()) return null;
@@ -199,6 +222,7 @@ function lobby(my) {
         h('p.hint', null, MODES[set.mode].text),
         set.mode !== 'ffa' && choice('Anzahl Teams', set.teamCount, [2, 3, 4].map((n) => [n, String(n)]), (teamCount) => send({ t: 'settings', teamCount })),
         choice('Malzeit in Sekunden', set.seconds, [60, 90, 120].map((n) => [n, String(n)]), (seconds) => send({ t: 'settings', seconds })),
+        set.mode !== 'duel' && choice('Wenn mehrere buzzern', set.queue, [[true, 'Nacheinander raten'], [false, 'Nur wer zuerst drückt']], (queue) => send({ t: 'settings', queue })),
         choice('Wie oft malt jeder?', set.rounds, [1, 2, 3].map((n) => [n, n + '×']), (rounds) => send({ t: 'settings', rounds })))
       : h('section', null, h('h2', null, MODES[set.mode].name), h('p.hint', null, MODES[set.mode].text)),
     set.mode === 'ffa'
@@ -225,34 +249,41 @@ function chooseScreen() {
   return h('div.center', null, h('h1', null, names + (state.drawers.length > 1 ? ' malen gleich' : ' malt gleich')), h('p', null, 'Schau auf den Fernseher und halte den Buzzer bereit.'));
 }
 
+function press(e) {
+  e.preventDefault();
+  if (Date.now() < lockUntil) return;
+  vibrate(60);
+  send({ t: 'buzz' });
+}
+const pressKey = (e) => { if (e.key === 'Enter' || e.key === ' ') press(e); };
+
 function buzzer() {
   if (!state.you.mayGuess) return h('div.center', null, h('h1', null, 'Schau zu'), h('p', null, 'Dein Team malt in dieser Runde nicht.'));
-  const press = (e) => {
-    e.preventDefault();
-    if (Date.now() < lockUntil) return;
-    vibrate(60);
-    send({ t: 'buzz' });
-  };
   // pointerdown statt click: beim Buzzern zählt jede Millisekunde
   return h('div.center', null,
-    h('button.buzzer', { id: 'buzzer', onpointerdown: press, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') press(e); } }, 'Buzzer'),
+    h('button.buzzer', { id: 'buzzer', onpointerdown: press, onkeydown: pressKey }, 'Buzzer'),
     h('p', { id: 'buzzhint' }, 'Drücken, sobald du es weißt'));
 }
 
 function verdict() {
   const j = (v, text) => h('button', { class: 'v ' + v, onclick: () => send({ t: 'judge', verdict: v }) }, text);
   return h('div.verdict', null,
-    h('p', null, h('b', null, byId(state.buzz.id).name), ' rät. Gesucht ist'),
-    h('h1', null, state.you.judgeWord),
+    h('p', null, h('b', null, byId(state.you.buzz.id).name), ' rät. Gesucht ist'),
+    h('h1', null, state.you.word),
     j('right', 'Richtig'),
-    h('div.two', null, j('close', 'Fast! Weiter'), j('wrong', 'Falsch')));
+    h('div.two', null, j('close', 'Fast richtig'), j('wrong', 'Falsch')));
 }
 
 function waiting() {
   const s = state;
-  if (s.you.judgeWord) return verdict();
-  if (s.buzz.id === s.you.id) return h('div.center.go', null, h('h1.big', null, 'Du bist dran!'), h('p', null, 'Sag deine Antwort laut. ' + byId(s.judgeId).name + ' wertet.'));
-  return h('div.center', null, h('h1', null, byId(s.buzz.id).name + ' rät'), h('p', null, 'Gemalt wird erst danach weiter.'));
+  const b = s.you.buzz;
+  if (s.you.drawer) return b ? verdict() : h('div.center', null, h('p', null, 'Ein anderes Team darf noch antworten.'));
+  if (b.id === s.you.id) return h('div.center.go', null, h('h1.big', null, 'Du bist dran!'), h('p', null, 'Sag deine Antwort laut!'));
+  const place = s.queue.indexOf(s.you.id);
+  if (place >= 0) return h('div.center', null, h('h1', null, byId(b.id).name + ' rät'), h('p', null, place === 0 ? 'Danach bist du dran. Überleg dir deine Antwort!' : 'Du bist an Platz ' + (place + 1) + ' der Warteschlange.'));
+  return h('div.center', null, h('h1', null, byId(b.id).name + ' rät'),
+    s.you.queueLeft > 0 && h('button.queue', { id: 'queue', onpointerdown: press, onkeydown: pressKey }, 'Ich weiß es auch!'),
+    h('p', null, 'Gemalt wird erst danach weiter.'));
 }
 
 function reveal() {
@@ -298,10 +329,10 @@ function drawScreen() {
     show(app, h('div.drawing', null, drawParts.top, paper, drawParts.below));
     if (board.fit()) board.redraw(strokes);
   }
-  const frozen = s.phase === 'buzz';
+  const frozen = !!s.you.buzz || s.over;
   if (frozen) { active = false; pending = []; }
   document.body.classList.toggle('frozen', frozen);
-  show(drawParts.top, top(), h('p.task', null, frozen ? 'Stift weg!' : h('b', null, s.you.word)));
+  show(drawParts.top, top(), h('p.task', null, frozen ? (s.you.buzz ? 'Stift weg!' : 'Zeit um!') : h('b', null, s.you.word)));
   if (frozen) show(drawParts.below, waiting(), hostBar());
   else { tools(); show(drawParts.below, drawParts.tools, hostBar()); }
   tick();
@@ -326,7 +357,7 @@ function pos(e) {
 let finger = null;
 function down(e) {
   e.preventDefault();
-  if (state.phase !== 'draw' || active) return;
+  if (state.phase !== 'draw' || state.you.buzz || state.over || state.paused || active) return;
   board.el.setPointerCapture(e.pointerId);
   finger = e.pointerId;
   active = true;
@@ -376,16 +407,20 @@ function trim(m) {
 window.addEventListener('resize', () => { if (board && board.fit()) board.redraw(strokes); });
 
 // ---------- Uhr ----------
+const WHY = { wrong: 'Falsch geraten, kurze Sperre', close: 'Fast richtig! Gleich nochmal', pause: 'Kurze Pause für alle' };
 function tick() {
   if (!state) return;
+  const now = state.paused ? stateAt : Date.now();
   const el = document.getElementById('time');
-  if (el) el.textContent = deadline === null || state.phase === 'reveal' ? '' : String(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+  if (el) el.textContent = deadline === null || state.phase === 'reveal' ? '' : String(Math.max(0, Math.ceil((deadline - now) / 1000)));
+  const q = document.getElementById('queue');
+  if (q && now >= queueUntil) q.remove();
   const b = document.getElementById('buzzer');
   if (!b) return;
-  const wait = Math.ceil((lockUntil - Date.now()) / 1000);
+  const wait = Math.ceil((lockUntil - now) / 1000);
   b.classList.toggle('locked', wait > 0);
   b.textContent = wait > 0 ? String(wait) : 'Buzzer';
-  document.getElementById('buzzhint').textContent = wait > 0 ? 'Falsch geraten, kurze Pause' : 'Drücken, sobald du es weißt';
+  document.getElementById('buzzhint').textContent = wait > 0 ? WHY[state.you.lock.why] : 'Drücken, sobald du es weißt';
 }
 setInterval(tick, 200);
 

@@ -11,6 +11,8 @@ export const TIMES = {
   ready: 5000, // Duell: eigenes Wort lesen
   answer: 10000, // Anzeige nach dem Buzzern
   lock: 8000, // Sperre nach falscher Antwort (zählt nur Malzeit)
+  pause: 3000, // Buzzerpause für alle, nachdem geraten wurde
+  queue: 3000, // so lange darf man sich nach dem ersten Buzzer noch anstellen
   reveal: 9000,
 };
 export const MAX_PLAYERS = 16;
@@ -35,7 +37,7 @@ export class Room {
     this.tvs = new Set();
     this.players = new Map();
     this.hostId = null;
-    this.settings = { mode: 'ffa', teamCount: 2, seconds: 90, rounds: 2 };
+    this.settings = { mode: 'ffa', teamCount: 2, seconds: 90, rounds: 2, queue: true };
     this.phase = 'lobby';
     this.used = new Set(used); // bleibt über mehrere Spiele erhalten: kein Wort kommt doppelt
     this.teamScores = [];
@@ -44,6 +46,29 @@ export class Room {
     this.turn = null;
     this.timer = null;
     this.deadline = null;
+    this.onEnd = null;
+    this.offset = 0;
+    this.pausedAt = null;
+    this.pausedBy = null;
+  }
+
+  // Spieluhr: bleibt in der Pause stehen, damit alle Fristen einfach weiterlaufen können.
+  now() { return this.pausedAt === null ? Date.now() - this.offset : this.pausedAt; }
+
+  pause(p) {
+    if (!this.playing || this.pausedAt !== null) return;
+    this.pausedAt = this.now();
+    this.pausedBy = p.name;
+    clearTimeout(this.timer);
+    if (this.phase === 'draw') this.turn.drawers.forEach((d) => this.freeze(d));
+    this.broadcast();
+  }
+
+  unpause() {
+    if (this.pausedAt === null) return;
+    this.offset = Date.now() - this.pausedAt;
+    this.pausedAt = null;
+    this.startTimer();
   }
 
   get teamMode() { return this.settings.mode !== 'ffa'; }
@@ -114,15 +139,23 @@ export class Room {
     p.conn = null;
     const active = ['choose', 'draw', 'buzz'].includes(this.phase);
     const drew = active && this.turn.drawers.some((d) => d.id === id);
-    const buzzed = this.phase === 'buzz' && this.turn.buzz.id === id;
     this.players.delete(id);
     if (this.hostId === id) {
       const next = this.online()[0] || [...this.players.values()][0];
       this.hostId = next ? next.id : null;
     }
     if (drew) this.finishTurn({ reason: 'skip' });
-    else if (buzzed) this.resume();
+    else if (active) this.dropGuess(id);
     else this.broadcast();
+  }
+
+  // Jemand ist gegangen, während die eigene Antwort noch aussteht.
+  dropGuess(id) {
+    const t = this.turn;
+    if (t.queue.length && t.queue[0].id === id) return this.nextInQueue();
+    t.queue = t.queue.filter((q) => q.id !== id);
+    t.drawers.forEach((d) => { if (d.buzz && d.buzz.id === id) d.buzz = null; });
+    this.afterDuelAnswer();
   }
 
   // ---------- Nachrichten vom Handy ----------
@@ -132,10 +165,15 @@ export class Room {
     const host = id === this.hostId;
     switch (m.t) {
       case 'leave': return this.remove(id);
+      case 'pause': return this.pause(p);
+      case 'resume': if (this.pausedAt !== null) { this.unpause(); this.broadcast(); } return;
+      case 'canvas': return this.sendOwnCanvas(id);
+    }
+    if (this.pausedAt !== null && !(host && ['kick', 'stop'].includes(m.t))) return;
+    switch (m.t) {
       case 'team': return this.setTeam(p, m.team);
       case 'pick': return this.pick(id, m.i);
       case 'buzz': return this.buzz(p);
-      case 'canvas': return this.sendOwnCanvas(id);
       case 'judge': return this.judge(id, m.verdict);
       case 'stroke': case 'points': case 'undo': case 'clear': return this.draw(id, m);
     }
@@ -160,6 +198,7 @@ export class Room {
     if (int(m.teamCount, 2, 4)) s.teamCount = m.teamCount;
     if ([60, 90, 120].includes(m.seconds)) s.seconds = m.seconds;
     if (int(m.rounds, 1, 3)) s.rounds = m.rounds;
+    if (typeof m.queue === 'boolean') s.queue = m.queue;
     for (const p of this.players.values()) if (p.team >= s.teamCount) p.team = null;
     this.broadcast();
   }
@@ -213,8 +252,14 @@ export class Room {
   setPhase(phase, ms, onEnd) {
     clearTimeout(this.timer);
     this.phase = phase;
-    this.deadline = ms ? Date.now() + ms : null;
-    this.timer = ms && onEnd ? setTimeout(onEnd, ms) : null;
+    this.deadline = ms ? this.now() + ms : null;
+    this.onEnd = ms && onEnd ? onEnd : null;
+    if (this.pausedAt === null) this.startTimer();
+  }
+
+  startTimer() {
+    clearTimeout(this.timer);
+    this.timer = this.onEnd ? setTimeout(this.onEnd, Math.max(0, this.deadline - this.now())) : null;
   }
 
   word(level) {
@@ -261,13 +306,13 @@ export class Room {
     const duelLevel = randomInt(1, 4);
     this.turn = {
       drawers: chosen.map((p) => ({
-        id: p.id, team: this.teamMode ? p.team : null, strokes: [], coords: 0, open: false,
+        id: p.id, team: this.teamMode ? p.team : null, strokes: [], coords: 0, open: false, buzz: null,
         // Im Duell bekommt jedes Team ein eigenes Wort mit gleicher Schwierigkeit.
         ...(mode === 'duel'
           ? { word: this.word(duelLevel), level: duelLevel, options: null }
           : { word: null, level: null, options: [1, 2, 3].map((level) => ({ level, word: this.word(level) })) }),
       })),
-      buzz: null, locks: new Map(), result: null, drawLeft: this.settings.seconds * 1000,
+      queue: [], asked: [], queueUntil: 0, pauseUntil: null, locks: new Map(), note: null, over: false, result: null, drawLeft: this.settings.seconds * 1000,
     };
     if (mode === 'duel') this.setPhase('choose', TIMES.ready, () => this.resume());
     else this.setPhase('choose', TIMES.choose, () => this.pick(chosen[0].id, 0));
@@ -285,62 +330,89 @@ export class Room {
   }
 
   resume() {
-    this.turn.buzz = null;
-    this.setPhase('draw', this.turn.drawLeft, () => this.finishTurn({ reason: 'time' }));
+    this.setPhase('draw', this.turn.drawLeft, () => this.timeUp());
     this.broadcast();
   }
 
   drawLeft() {
-    return this.phase === 'draw' ? Math.max(0, this.deadline - Date.now()) : this.turn.drawLeft;
+    return this.phase === 'draw' ? Math.max(0, this.deadline - this.now()) : this.turn.drawLeft;
   }
 
   lockKey(p) { return this.teamMode ? p.team : p.id; }
   // Sperren sind als „Restmalzeit, ab der wieder gebuzzert werden darf“ gespeichert.
-  lockLeft(p) {
-    const until = this.turn.locks.get(this.lockKey(p));
-    return until === undefined ? 0 : Math.max(0, this.drawLeft() - until);
+  lock(p) {
+    const own = this.turn.locks.get(this.lockKey(p));
+    const all = this.turn.pauseUntil;
+    const left = own ? this.drawLeft() - own.until : 0;
+    const pause = all === null ? 0 : this.drawLeft() - all;
+    return left >= pause ? { left: Math.max(0, left), why: own ? own.why : null } : { left: Math.max(0, pause), why: 'pause' };
   }
+  lockLeft(p) { return this.lock(p).left; }
 
   mayGuess(p) {
     return !!this.turn && !this.turn.drawers.some((d) => d.id === p.id)
       && (this.settings.mode !== 'duel' || this.turn.drawers.some((d) => d.team === p.team));
   }
 
+  // Duell: Jedes Team hat seinen eigenen Buzzer, die anderen malen und raten weiter.
+  // Sonst: Alles hält an, und wer kurz danach auch drückt, stellt sich hinten an.
   buzz(p) {
-    if (this.phase !== 'draw' || !this.mayGuess(p) || this.lockLeft(p) > 0) return;
-    this.turn.drawLeft = this.drawLeft();
-    const target = this.settings.mode === 'duel' ? this.turn.drawers.findIndex((d) => d.team === p.team) : 0;
-    this.turn.buzz = { id: p.id, team: this.teamMode ? p.team : null, target };
-    this.turn.drawers.forEach((d) => { d.open = false; });
-    this.setPhase('buzz', TIMES.answer); // nur Anzeige: entschieden wird immer per Tipp
-    // Striche, die beim Buzzern noch unterwegs waren, zählen nicht: Handy an TV-Stand angleichen.
-    this.turn.drawers.forEach((d) => this.sendTrim(d));
+    if (!this.mayGuess(p) || this.lockLeft(p) > 0) return;
+    const t = this.turn;
+    const entry = { id: p.id, team: this.teamMode ? p.team : null };
+    if (this.settings.mode === 'duel') {
+      const d = t.drawers.find((x) => x.team === p.team);
+      if (this.phase !== 'draw' || t.over || d.buzz) return;
+      d.buzz = Object.assign(entry, { until: this.now() + TIMES.answer });
+      this.freeze(d);
+    } else if (this.phase === 'draw') {
+      t.drawLeft = this.drawLeft();
+      t.queue = [entry];
+      t.asked = [this.lockKey(p)];
+      t.queueUntil = this.now() + TIMES.queue;
+      this.freeze(t.drawers[0]);
+      this.setPhase('buzz', TIMES.answer); // nur Anzeige: entschieden wird immer per Tipp
+    } else if (this.queueLeft(p) > 0) {
+      t.queue.push(entry);
+      t.asked.push(this.lockKey(p));
+    } else return;
     this.broadcast();
   }
 
-  // Wer malt, entscheidet. Im Duell prüft das gegnerische Team, damit niemand für sich selbst wertet.
-  judgeId() {
-    if (this.phase !== 'buzz') return null;
-    const { drawers, buzz } = this.turn;
-    for (let i = 1; i < drawers.length; i++) {
-      const d = drawers[(buzz.target + i) % drawers.length];
-      const p = this.players.get(d.id);
-      if (p && p.conn) return d.id;
-    }
-    return drawers[buzz.target].id;
+  // Wie lange sich diese Person noch hinten anstellen darf
+  queueLeft(p) {
+    const t = this.turn;
+    if (this.phase !== 'buzz' || !this.settings.queue || !this.mayGuess(p) || this.lockLeft(p) > 0) return 0;
+    return t.asked.includes(this.lockKey(p)) ? 0 : Math.max(0, t.queueUntil - this.now());
   }
 
+  // Striche, die beim Buzzern noch unterwegs waren, zählen nicht: Handy an TV-Stand angleichen.
+  freeze(d) {
+    d.open = false;
+    this.sendTrim(d);
+  }
+
+  // Wer malt, wertet: im Duell für das eigene Team.
   judge(id, verdict) {
-    if (this.phase !== 'buzz' || this.judgeId() !== id) return;
-    const { buzz } = this.turn;
-    const guesser = this.players.get(buzz.id);
-    if (verdict === 'close') return this.resume();
-    if (verdict === 'wrong') {
-      this.turn.locks.set(this.lockKey(guesser), this.turn.drawLeft - TIMES.lock);
-      return this.resume();
+    if (!['draw', 'buzz'].includes(this.phase) || !['right', 'close', 'wrong'].includes(verdict)) return;
+    const t = this.turn;
+    const target = t.drawers.findIndex((d) => d.id === id);
+    if (target < 0) return;
+    const d = t.drawers[target];
+    const duel = this.settings.mode === 'duel';
+    const buzz = duel ? d.buzz : t.queue[0];
+    if (!buzz) return;
+    if (verdict !== 'right') {
+      t.note = { no: (t.note ? t.note.no : 0) + 1, verdict, id: buzz.id, target };
+      if (duel) {
+        d.buzz = null;
+        t.locks.set(buzz.team, { until: this.drawLeft() - (verdict === 'wrong' ? TIMES.lock : TIMES.pause), why: verdict });
+        return this.afterDuelAnswer();
+      }
+      if (verdict === 'wrong') t.locks.set(this.teamMode ? buzz.team : buzz.id, { until: t.drawLeft - TIMES.lock, why: 'wrong' });
+      return this.nextInQueue();
     }
-    if (verdict !== 'right') return;
-    const d = this.turn.drawers[buzz.target];
+    const guesser = this.players.get(buzz.id);
     let points = d.level;
     if (this.settings.mode === 'ffa') {
       guesser.score += points;
@@ -350,20 +422,46 @@ export class Room {
       if (this.settings.mode === 'teams' && d.team === buzz.team) points++;
       this.teamScores[buzz.team] += points;
     }
-    this.finishTurn({ reason: 'right', id: guesser.id, team: buzz.team, target: buzz.target, points });
+    this.finishTurn({ reason: 'right', id: guesser.id, team: buzz.team, target, points });
+  }
+
+  nextInQueue() {
+    const t = this.turn;
+    t.queue.shift();
+    if (t.queue.length) {
+      this.setPhase('buzz', TIMES.answer);
+      return this.broadcast();
+    }
+    // Danach darf kurz niemand buzzern, damit wieder gemalt werden kann.
+    t.pauseUntil = t.drawLeft - TIMES.pause;
+    this.resume();
+  }
+
+  afterDuelAnswer() {
+    if (this.turn.over && !this.turn.drawers.some((d) => d.buzz)) return this.finishTurn({ reason: 'time' });
+    this.broadcast();
+  }
+
+  timeUp() {
+    // Im Duell läuft die Uhr beim Raten weiter: Wer rechtzeitig gebuzzert hat, darf noch antworten.
+    if (!this.turn.drawers.some((d) => d.buzz)) return this.finishTurn({ reason: 'time' });
+    this.turn.over = true;
+    this.turn.drawers.forEach((d) => this.freeze(d));
+    this.broadcast();
   }
 
   finishTurn(result) {
     const t = this.turn;
     t.drawLeft = this.drawLeft();
-    t.buzz = null;
+    t.queue = [];
     t.result = result;
-    t.drawers.forEach((d) => { d.open = false; });
+    t.drawers.forEach((d) => { d.open = false; d.buzz = null; });
     this.setPhase('reveal', TIMES.reveal, () => this.nextTurn());
     this.broadcast();
   }
 
   end() {
+    this.unpause();
     this.setPhase('end');
     this.broadcast();
   }
@@ -374,6 +472,7 @@ export class Room {
     const i = this.turn.drawers.findIndex((d) => d.id === id);
     if (i < 0) return;
     const d = this.turn.drawers[i];
+    if (d.buzz || this.turn.over) return;
     if (m.t === 'stroke') {
       if (!/^#[0-9a-f]{6}$/.test(m.c) || !int(m.w, 1, 100) || !this.validPoints(d, m.p)) return;
       d.strokes.push({ c: m.c, w: m.w, p: [...m.p] });
@@ -433,16 +532,20 @@ export class Room {
       teams: Array.from({ length: this.settings.teamCount }, (_, i) => ({
         name: TEAM_NAMES[i], color: COLORS[i], score: this.teamScores[i] || 0,
       })),
+      paused: this.pausedAt === null ? null : this.pausedBy,
       turnNo: this.turnNo, totalTurns: this.totalTurns,
-      left: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
+      left: this.deadline ? Math.max(0, this.deadline - this.now()) : null,
     };
+    const guess = (b) => b && { id: b.id, team: b.team, left: Math.max(0, (b.until || this.deadline) - this.now()) };
     if (inTurn) {
       v.drawLeft = this.drawLeft();
       v.drawers = t.drawers.map((d) => ({
-        id: d.id, team: d.team, level: d.level, word: this.phase === 'reveal' ? d.word : null,
+        id: d.id, team: d.team, level: d.level, word: this.phase === 'reveal' ? d.word : null, buzz: guess(d.buzz),
       }));
-      v.buzz = t.buzz;
-      v.judgeId = this.judgeId();
+      v.buzz = guess(t.queue[0]) || null;
+      v.queue = t.queue.slice(1).map((q) => q.id);
+      v.note = t.note;
+      v.over = t.over;
       v.result = t.result;
     }
     if (!p) return v;
@@ -451,8 +554,9 @@ export class Room {
       const d = t.drawers.find((x) => x.id === p.id);
       Object.assign(v.you, {
         drawer: !!d, word: d ? d.word : null, options: d ? d.options : null,
-        judgeWord: this.judgeId() === p.id ? t.drawers[t.buzz.target].word : null,
-        mayGuess: this.mayGuess(p), lock: this.lockLeft(p),
+        // Wer gerade raten muss, soweit es diese Person betrifft
+        buzz: this.settings.mode === 'duel' ? guess((t.drawers.find((x) => x.team === p.team) || {}).buzz) || null : v.buzz,
+        mayGuess: this.mayGuess(p), lock: this.lock(p), queueLeft: this.queueLeft(p),
       });
     }
     return v;

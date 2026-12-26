@@ -18,8 +18,15 @@ Alle Geräte am besten im selben WLAN. Der TV-Tab muss offen bleiben, denn dort 
 3. Wer es weiß, **buzzert**. Malen und Uhr stoppen, der TV zeigt groß, wer dran ist. Die Antwort wird **laut gesagt**.
 4. Gewertet wird per Tipp:
    - **Richtig:** Punkte, das Wort erscheint auf dem TV.
-   - **Fast! Weiter:** nah dran, es geht ohne Strafe weiter.
+   - **Fast richtig:** Der TV zeigt es als Hinweis für alle. Keine Punkte, aber auch keine Sperre.
    - **Falsch:** es geht weiter, Person oder Team ist 8 Sekunden gesperrt.
+5. Buzzern mehrere innerhalb von 3 Sekunden, raten sie **nacheinander**. Erst wenn alle daneben lagen, wird
+   weitergemalt. Danach ist der Buzzer für alle 3 Sekunden aus. (Abschaltbar: „Nur wer zuerst drückt“.)
+
+**Im Duell** hält nur das Team an, das gebuzzert hat. Die anderen malen weiter, und die Uhr läuft. Wer vor Ablauf
+gebuzzert hat, darf noch zu Ende raten.
+
+**Pause:** Alle können am Handy oben rechts anhalten und weiterspielen.
 
 ## Modi
 
@@ -27,7 +34,7 @@ Alle Geräte am besten im selben WLAN. Der TV-Tab muss offen bleiben, denn dort 
 |---|---|---|---|---|
 | Alle gegen alle (ab 2) | eine Person | alle anderen | wer malt | Wortpunkte für beide |
 | Teams (ab 4) | eine Person, Teams abwechselnd | alle Teams | wer malt | Wortpunkte, +1 fürs eigene Team |
-| Duell (ab 4) | je Team eine Person gleichzeitig | jedes Team sein eigenes Bild | wer im anderen Team malt | Wortpunkte fürs schnellste Team |
+| Duell (ab 4) | je Team eine Person gleichzeitig | jedes Team sein eigenes Bild | wer im eigenen Team malt | Wortpunkte fürs schnellste Team |
 
 Es gibt 2 bis 4 Teams, selbst gewählt oder ausgelost. Im Duell bekommt jedes Team ein anderes Wort derselben
 Schwierigkeit. Der Fernseher merkt sich benutzte Wörter auch über den Abend hinaus; sie kommen erst wieder,

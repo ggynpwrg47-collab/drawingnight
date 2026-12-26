@@ -25,7 +25,7 @@ export function show(root, ...kids) {
 export const MODES = {
   ffa: { name: 'Alle gegen alle', text: 'Eine Person malt, alle anderen buzzern. Punkte gibt es fürs Erraten und fürs Malen.' },
   teams: { name: 'Teams', text: 'Eine Person malt, alle Teams buzzern. Errät es das eigene Team, gibt es einen Punkt extra.' },
-  duel: { name: 'Duell', text: 'Jedes Team malt gleichzeitig ein eigenes Wort. Das schnellste Team holt die Punkte.' },
+  duel: { name: 'Duell', text: 'Alle Teams malen gleichzeitig, jedes rät sein eigenes Bild. Das schnellste Team holt die Punkte.' },
 };
 export const points = (n) => (n === 1 ? '1 Punkt' : n + ' Punkte');
 

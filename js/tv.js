@@ -12,7 +12,11 @@ let deadline = null;
 let boards = [];
 let boardsTurn = null;
 let parts = {};
+let answers = []; // Duell: bis wann das jeweilige Team antworten soll
 let lastTick = null;
+let stateAt = 0;
+const now = () => (state.paused ? stateAt : Date.now()); // in der Pause steht die Anzeige still
+let noteUntil = 0; // so lange wird „Falsch“ oder „Fast richtig“ gezeigt
 const phones = {}; // cid -> { conn, playerId, seen }
 
 // ---------- Verbindung ----------
@@ -92,25 +96,34 @@ function onRoom(m) {
 function onState(s) {
   const old = state;
   state = s;
+  stateAt = Date.now();
+  const pauseEl = document.getElementById('pause');
+  if (s.paused) show(pauseEl, h('i.bars'), h('h1', null, 'Pause'), h('p', null, s.paused + ' hat angehalten. Weiter geht es am Handy.'));
   deadline = s.left === null ? null : Date.now() + s.left;
   if (!old || old.phase !== s.phase) {
     lastTick = null;
-    if (s.phase === 'draw' && old.phase === 'buzz') sound.wrong();
-    else if (s.phase === 'draw') sound.start();
-    else if (s.phase === 'buzz') sound.buzz();
+    if (s.phase === 'draw' && old.phase !== 'buzz') sound.start();
     else if (s.phase === 'reveal') (s.result.reason === 'right' ? sound.right : sound.over)();
     else if (s.phase === 'end') sound.fanfare();
     if (s.phase === 'choose') saveUsed();
   }
+  const same = old && old.turnNo === s.turnNo;
+  if (s.note && !(same && old.note && old.note.no === s.note.no)) {
+    noteUntil = Date.now() + 4000;
+    sound[s.note.verdict]();
+  } else if (guessing(s) > (same ? guessing(old) : 0)) sound.buzz();
+  answers = s.drawers ? s.drawers.map((d) => (d.buzz ? Date.now() + d.buzz.left : null)) : [];
   render();
 }
 
+const guessing = (s) => (s.drawers ? (s.buzz ? 1 + s.queue.length : 0) + s.drawers.filter((d) => d.buzz).length : 0);
+const note = () => (state.note && Date.now() < noteUntil ? state.note : null);
 const playerById = (id) => state.players.find((p) => p.id === id) || { name: '?', color: '#ffffff' };
 const colorOf = (p) => (state.settings.mode === 'ffa' ? p.color : (state.teams[p.team] || p).color);
 
 function render() {
   const s = state;
-  document.body.className = 'tv ' + s.phase;
+  document.body.className = 'tv ' + s.phase + (s.paused ? ' paused' : '');
   document.body.style.setProperty('--c', s.buzz ? colorOf(playerById(s.buzz.id)) : '');
   if (s.phase === 'lobby') lobby();
   else if (s.phase === 'end') end();
@@ -171,10 +184,18 @@ function headline() {
       ? ['Macht euch bereit!', names.join(' gegen ')]
       : [names[0] + ' malt gleich', 'und sucht sich gerade ein Wort aus'];
   }
+  const n = note();
+  if (s.phase === 'draw' && n && names.length === 1) {
+    const who = playerById(n.id).name;
+    return n.verdict === 'close' ? ['Fast richtig!', who + ' war ganz nah dran'] : ['Leider falsch', who + ' lag daneben'];
+  }
+  if (s.over) return ['Zeit um!', 'Die letzten Antworten zählen noch'];
   if (s.phase === 'draw') return names.length > 1 ? ['Was malt euer Team?', 'Buzzer drücken, laut antworten'] : ['Was malt ' + names[0] + '?', 'Buzzer drücken, laut antworten'];
   if (s.phase === 'buzz') {
     const p = playerById(s.buzz.id);
-    return [p.name + ' ist dran!', (s.settings.mode === 'ffa' ? '' : 'Team ' + s.teams[s.buzz.team].name + '. ') + 'Sag die Antwort laut. ' + playerById(s.judgeId).name + ' wertet.'];
+    const before = n ? playerById(n.id).name + (n.verdict === 'close' ? ' war fast richtig. ' : ' lag daneben. ') : '';
+    const next = s.queue.length ? ' Danach: ' + s.queue.map((id) => playerById(id).name).join(', ') : '';
+    return [p.name + ' ist dran!', before + 'Sag die Antwort laut.' + next];
   }
   const r = s.result;
   if (r.reason === 'right') {
@@ -207,13 +228,17 @@ function game() {
   parts.title.textContent = title;
   parts.sub.textContent = sub;
   parts.papers.forEach((el, i) => {
-    const target = s.buzz ? s.buzz.target : s.result && s.result.reason === 'right' ? s.result.target : null;
-    el.className = 'paper' + (target !== null && target !== i ? ' dim' : '');
+    const target = s.result && s.result.reason === 'right' ? s.result.target : null;
+    el.className = 'paper' + (target !== null && target !== i ? ' dim' : '') + (s.drawers[i].buzz ? ' called' : '');
+    el.style.setProperty('--c', colorOf(playerById(s.drawers[i].id)));
   });
   s.drawers.forEach((d, i) => {
     const p = playerById(d.id);
     parts.caps[i].style.setProperty('--c', colorOf(p));
-    if (n > 1) show(parts.caps[i], h('b', null, 'Team ' + s.teams[d.team].name), h('span', null, d.word || p.name), h('b', null, String(s.teams[d.team].score)));
+    const nt = n > 1 && s.phase === 'draw' ? note() : null;
+    if (d.buzz) show(parts.caps[i], h('b', null, playerById(d.buzz.id).name + ' ist dran!'), h('b.left'));
+    else if (nt && nt.target === i) show(parts.caps[i], h('b', null, nt.verdict === 'close' ? 'Fast richtig!' : 'Leider falsch'), h('span', null, playerById(nt.id).name));
+    else if (n > 1) show(parts.caps[i], h('b', null, 'Team ' + s.teams[d.team].name), h('span', null, d.word || p.name), h('b', null, String(s.teams[d.team].score)));
     else show(parts.caps[i], h('b', null, p.name), h('span', null, d.level ? points(d.level) : ''));
   });
   show(parts.side,
@@ -237,8 +262,13 @@ function end() {
 
 function tick() {
   if (!state || !parts.clock || !state.drawers) return;
+  if (noteUntil && Date.now() >= noteUntil) { noteUntil = 0; return render(); }
+  parts.caps.forEach((c, i) => {
+    const el = c.querySelector('.left');
+    if (el && answers[i]) el.textContent = String(Math.max(0, Math.ceil((answers[i] - now()) / 1000)));
+  });
   const s = state;
-  const left = deadline === null ? null : Math.max(0, deadline - Date.now());
+  const left = deadline === null ? null : Math.max(0, deadline - now());
   const sec = left === null ? null : Math.ceil(left / 1000);
   parts.clock.textContent = s.phase === 'reveal' || sec === null ? '' : s.phase === 'buzz' && sec === 0 ? 'Zeit!' : String(sec);
   const draw = s.phase === 'draw' ? left : s.drawLeft;

@@ -47,7 +47,7 @@ test('Alle gegen alle: buzzern stoppt Malen und Uhr, richtig gibt beiden Punkte'
   assert.deepEqual([a.score, d.score, b.score], [2, 2, 0]);
 });
 
-test('Falsch sperrt kurz, „Fast“ nicht', () => {
+test('Falsch sperrt 8 s, „Fast“ nur für die allgemeine Pause', () => {
   const g = setup(3); g.start();
   const d = drawerOf(g); const [a] = g.ps.filter((p) => p !== d);
   g.room.handle(d.id, { t: 'pick', i: 0 });
@@ -59,6 +59,10 @@ test('Falsch sperrt kurz, „Fast“ nicht', () => {
   g.room.handle(a.id, { t: 'buzz' });
   assert.equal(g.room.phase, 'buzz');
   g.room.handle(d.id, { t: 'judge', verdict: 'close' });
+  assert.equal(g.tv.state().note.verdict, 'close');
+  g.room.handle(a.id, { t: 'buzz' });
+  assert.equal(g.room.phase, 'draw');
+  mock.timers.tick(TIMES.pause);
   g.room.handle(a.id, { t: 'buzz' });
   assert.equal(g.room.phase, 'buzz');
 });
@@ -71,9 +75,11 @@ test('Das Wort sehen nur Berechtigte', () => {
   const drawers = g.room.turn.drawers.map((d) => d.id);
   const guesser = g.ps.find((p) => !drawers.includes(p.id) && p.team === 0);
   g.room.handle(guesser.id, { t: 'buzz' });
-  const judge = g.by(g.room.judgeId());
-  assert.equal(judge.team, 1, 'im Duell wertet das andere Team');
-  assert.equal(judge.c.state().you.judgeWord, words[0]);
+  const [judge, other] = drawers.map(g.by);
+  assert.equal(judge.c.state().you.buzz.id, guesser.id);
+  assert.equal(other.c.state().you.buzz, null);
+  g.room.handle(other.id, { t: 'judge', verdict: 'right' });
+  assert.equal(g.room.phase, 'draw', 'andere Teams dürfen nicht werten');
   for (const c of [g.tv, ...g.ps.filter((p) => !drawers.includes(p.id)).map((p) => p.c)]) {
     for (const w of words) assert.ok(!JSON.stringify(c.log).includes(`"${w}"`));
   }
@@ -131,4 +137,88 @@ test('Wiederverbinden behält Punkte; Verlassen beim Malen überspringt', () => 
   g.room.handle(d.id, { t: 'leave' });
   assert.equal(g.room.phase, 'reveal');
   assert.equal(g.room.players.size, 2);
+});
+
+test('Warteschlange: nacheinander raten, dann Pause für alle', () => {
+  const g = setup(5); g.start();
+  const d = drawerOf(g); const [a, b, c, e] = g.ps.filter((p) => p !== d);
+  const say = (verdict) => g.room.handle(d.id, { t: 'judge', verdict });
+  const buzz = (p) => g.room.handle(p.id, { t: 'buzz' });
+  g.room.handle(d.id, { t: 'pick', i: 0 });
+  buzz(a); buzz(b); buzz(a); buzz(c);
+  assert.deepEqual(g.tv.state().queue, [b.id, c.id]);
+  mock.timers.tick(TIMES.queue);
+  buzz(e);
+  assert.equal(g.room.turn.queue.length, 3, 'zu spät angestellt');
+  say('wrong');
+  assert.equal(g.tv.state().buzz.id, b.id);
+  g.room.handle(b.id, { t: 'leave' });
+  assert.equal(g.tv.state().buzz.id, c.id);
+  say('wrong');
+  assert.equal(g.room.phase, 'draw');
+  buzz(e);
+  assert.equal(g.room.phase, 'draw', 'Pause gilt auch für Unbeteiligte');
+  mock.timers.tick(TIMES.pause);
+  buzz(a);
+  assert.equal(g.room.phase, 'draw', 'falsch geraten sperrt länger');
+  buzz(e);
+  assert.equal(g.room.phase, 'buzz');
+});
+
+test('Ohne Warteschlange zählt nur, wer zuerst drückt', () => {
+  const g = setup(3, { queue: false }); g.start();
+  const d = drawerOf(g); const [a, b] = g.ps.filter((p) => p !== d);
+  g.room.handle(d.id, { t: 'pick', i: 0 });
+  g.room.handle(a.id, { t: 'buzz' });
+  g.room.handle(b.id, { t: 'buzz' });
+  assert.deepEqual(g.tv.state().queue, []);
+});
+
+test('Duell: nur das ratende Team hält an, rechtzeitige Antworten zählen nach Ablauf', () => {
+  const g = setup(4, { mode: 'duel', seconds: 60 }); g.start();
+  mock.timers.tick(TIMES.ready);
+  const [d0, d1] = [drawerOf(g, 0), drawerOf(g, 1)];
+  const guesser = (t) => g.ps.find((p) => p.team === t && p !== d0 && p !== d1);
+  const line = (d) => g.room.handle(d.id, { t: 'stroke', c: '#000000', w: 10, p: [1, 1] });
+  g.room.handle(guesser(0).id, { t: 'buzz' });
+  line(d0); line(d1);
+  assert.deepEqual(g.room.turn.drawers.map((d) => d.strokes.length), [0, 1]);
+  g.room.handle(d0.id, { t: 'judge', verdict: 'wrong' });
+  line(d0);
+  assert.equal(g.room.turn.drawers[0].strokes.length, 1);
+  g.room.handle(guesser(1).id, { t: 'buzz' });
+  assert.ok(g.room.turn.drawers[1].buzz, 'Sperre gilt nur fürs eigene Team');
+  mock.timers.tick(60000);
+  assert.equal(g.room.phase, 'draw');
+  line(d0);
+  assert.equal(g.room.turn.drawers[0].strokes.length, 1, 'nach Ablauf malt niemand mehr');
+  g.room.handle(d1.id, { t: 'judge', verdict: 'right' });
+  assert.equal(g.room.phase, 'reveal');
+  assert.ok(g.room.teamScores[1] > 0);
+});
+
+test('Pause hält Uhr, Malen und Buzzer an', () => {
+  const g = setup(3, { seconds: 60 }); g.start();
+  const d = drawerOf(g); const [a] = g.ps.filter((p) => p !== d);
+  g.room.handle(d.id, { t: 'pick', i: 0 });
+  mock.timers.tick(20000);
+  g.room.handle(a.id, { t: 'pause' });
+  assert.equal(g.tv.state().paused, a.name);
+  mock.timers.tick(500000);
+  g.room.handle(a.id, { t: 'buzz' });
+  g.room.handle(d.id, { t: 'stroke', c: '#000000', w: 10, p: [1, 1] });
+  assert.equal(g.room.phase, 'draw');
+  assert.equal(g.room.turn.drawers[0].strokes.length, 0);
+  g.room.handle(d.id, { t: 'resume' });
+  assert.equal(g.tv.state().paused, null);
+  assert.equal(g.tv.state().left, 40000);
+  mock.timers.tick(39000);
+  assert.equal(g.room.phase, 'draw');
+  mock.timers.tick(1000);
+  assert.equal(g.room.phase, 'reveal');
+  // Verlässt jemand in der Pause das Spiel, bleibt es angehalten
+  g.room.handle(a.id, { t: 'pause' });
+  g.room.handle(d.id, { t: 'leave' });
+  mock.timers.tick(100000);
+  assert.equal(g.room.phase, 'reveal');
 });

@@ -36,6 +36,7 @@ export const sound = {
   tick: () => tone(1200, 0, 0.05, 'square', 0.05),
   right: () => seq([523, 659, 784, 1047], 0.09, 0.35, 'triangle', 0.2),
   wrong: () => seq([196, 147], 0.16, 0.3, 'sawtooth', 0.15),
+  close: () => seq([494, 587], 0.12, 0.25, 'triangle', 0.2),
   over: () => seq([392, 330, 262], 0.15, 0.3, 'triangle', 0.18),
   fanfare: () => seq([523, 523, 523, 659, 784, 659, 784, 1047], 0.14, 0.3, 'sawtooth', 0.08),
 };
